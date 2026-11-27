@@ -1,7 +1,12 @@
+import logging
+
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
+
 from . import gig
 from .models import ShipmentEvent
+
+log = logging.getLogger(__name__)
 
 
 def sync_shipment(shipment):
@@ -13,7 +18,6 @@ def sync_shipment(shipment):
             continue
 
         # GIG does not give scans a unique id, so build one from the scan itself.
-        # The same scan always gives the same key; a new scan gives a new key.
         key = e["key"] or f'{e["code"]}|{e["occurred_at"]}'
 
         # Rows saved earlier with a blank key: give them the proper key (no duplicate)
@@ -34,4 +38,11 @@ def sync_shipment(shipment):
         shipment.delivered_at = delivered_at
     shipment.last_synced_at = timezone.now()
     shipment.save()
+
+    # Tell the receiver about a new milestone (WhatsApp). Must never break tracking.
+    try:
+        from .notifications import notify_for
+        notify_for(shipment)
+    except Exception:
+        log.exception("WhatsApp notification failed for %s", shipment.waybill)
     return shipment

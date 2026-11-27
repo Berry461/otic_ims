@@ -1081,6 +1081,7 @@ class Shipment(models.Model):
     is_cod = models.BooleanField(default=False)
     cod_amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     last_sync_error = models.CharField(max_length=200, blank=True)
+    notify_whatsapp = models.BooleanField(default=False)
 
     items = models.JSONField(default=list)
     amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
@@ -1114,3 +1115,20 @@ class ShipmentEvent(models.Model):
     class Meta:
         ordering = ["-occurred_at"]
         unique_together = ("shipment", "key")
+
+class ShipmentNotification(models.Model):
+    shipment = models.ForeignKey(Shipment, on_delete=models.CASCADE, related_name="notifications")
+    milestone = models.CharField(max_length=30)
+    to_phone = models.CharField(max_length=30, blank=True)
+    template = models.CharField(max_length=80, blank=True)
+    status = models.CharField(max_length=12, default="queued")  # dry_run, sent, failed
+    provider_id = models.CharField(max_length=120, blank=True)
+    error = models.CharField(max_length=300, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    payload = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        unique_together = ("shipment", "milestone")

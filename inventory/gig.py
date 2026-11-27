@@ -284,7 +284,7 @@ def build_price_payload(data):
     return {
         "SenderStationId": s["station_id"],
         "ReceiverStationId": int(r["station_id"]),
-        "VehicleType": int(data.get("vehicle_type", 2)),
+        "VehicleType": int(data.get("vehicle_type", 1)),
         "SenderLocation": {"Latitude": s["lat"], "Longitude": s["lng"]},
         "ReceiverLocation": {"Latitude": float(r["lat"]), "Longitude": float(r["lng"])},
         "CustomerCode": customer_code(),
@@ -298,9 +298,10 @@ def build_capture_payload(data):
     s, r = sender_config(data.get("sender")), data["receiver"]
     addr = r["address"]
     details = {
-        "VehicleType": int(data.get("vehicle_type", 2)),
+        "VehicleType": int(data.get("vehicle_type", 1)),
         "IsBatchPickUp": 0,
         "IsFromAgility": 0,
+        "PickUpOptions": int(data.get("pickup_option", 0)),
         "IsPriorityShipment": bool(data.get("is_priority")),
         "IsCashOnDelivery": bool(data.get("is_cod")),
     }

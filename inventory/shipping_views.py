@@ -79,8 +79,15 @@ def _detail(s):
     d.update({
         "receiver_address": s.receiver_address,
         "receiver_state": s.receiver_state,
+        "notify_whatsapp": s.notify_whatsapp,
+        "notifications": [
+            {"milestone": n.milestone, "label": n.milestone.replace("_", " ").capitalize(),
+             "status": n.status, "error": n.error, "at": n.updated_at}
+            for n in s.notifications.all().order_by("created_at")
+        ],
         "station_name": s.receiver_station_name,
         "pickup_option": s.pickup_option,
+        "notify_whatsapp": bool(d.get("notify_whatsapp")),
         "vehicle_type": s.vehicle_type,
         "is_priority": s.is_priority,
         "is_cod": s.is_cod,
@@ -187,15 +194,22 @@ def _parse(request):
             return None, "Enter the amount to collect for cash on delivery."
 
     try:
-        vehicle = int(d.get("vehicle_type", 2))
+        vehicle = int(d.get("vehicle_type", 1))
     except (TypeError, ValueError):
         return None, "Vehicle type is not valid."
+
+    try:
+        pickup = int(d.get("pickup_option", 0))
+    except (TypeError, ValueError):
+        pickup = 0
+    if pickup not in (0, 1):
+        return None, "Pickup method is not valid."
 
     return {
         "receiver": r,
         "items": items,
         "vehicle_type": vehicle,
-        "pickup_option": 0,                      # home delivery only for now
+        "pickup_option": pickup,
         "is_priority": bool(d.get("is_priority")),
         "is_cod": is_cod,
         "cod_amount": cod_amount if is_cod else None,
@@ -217,11 +231,11 @@ def _split_waybills(raw):
     return out
 
 
-def _add_tracked(waybill, user, reference="", receiver="", destination=""):
+def _add_tracked(waybill, user, reference="", receiver="", destination="", phone="", notify=False):
     return Shipment.objects.create(
         carrier="gig", source="tracked", waybill=waybill, status="not_scanned",
         reference=reference, receiver_name=receiver, destination=destination,
-        receiver_phone="", receiver_address="", items=[], created_by=user,
+        receiver_phone=phone, receiver_address="", items=[], created_by=user, notify_whatsapp=notify,
     )
 
 
@@ -354,7 +368,8 @@ class ShipmentListCreateView(APIView):
                 receiver_address=r["address"], receiver_state=state,
                 receiver_station_name=station_name,
                 destination=station_name or state,
-                pickup_option=0, vehicle_type=data["vehicle_type"],
+                pickup_option=data["pickup_option"], vehicle_type=data["vehicle_type"],
+                notify_whatsapp=data["notify_whatsapp"],
                 is_priority=data["is_priority"], is_cod=data["is_cod"],
                 cod_amount=data["cod_amount"],
                 items=data["items"], amount=quote.get("GrandTotal") or 0,
@@ -391,11 +406,13 @@ class ShipmentDetailView(APIView):
 
     def patch(self, request, pk):
         s = get_object_or_404(Shipment, pk=pk)
-        limits = {"reference": 100, "receiver_name": 200, "destination": 150, "notes": None}
+        limits = {"reference": 100, "receiver_name": 200, "receiver_phone": 40, "destination": 150, "notes": None}
         for field, limit in limits.items():
             if field in request.data:
                 val = str(request.data[field] or "").strip()
                 setattr(s, field, val[:limit] if limit else val)
+        if "notify_whatsapp" in request.data:
+            s.notify_whatsapp = bool(request.data["notify_whatsapp"])
         s.save()
         return Response(_detail(s))
 
@@ -478,6 +495,8 @@ class ShipmentTrackView(APIView):
         ref = str(request.data.get("reference") or "").strip()[:100] if single else ""
         rcv = str(request.data.get("receiver") or "").strip()[:200] if single else ""
         dst = str(request.data.get("destination") or "").strip()[:150] if single else ""
+        phone = str(request.data.get("receiver_phone") or "").strip()[:40] if single else ""
+        notify = bool(request.data.get("notify_whatsapp")) if single else False
 
         existing = set(Shipment.objects.filter(waybill__in=waybills).values_list("waybill", flat=True))
         added, skipped, failed = [], [], []
@@ -487,7 +506,7 @@ class ShipmentTrackView(APIView):
             elif not WAYBILL_RE.match(w):
                 failed.append({"waybill": w, "detail": "Not a valid waybill number."})
             else:
-                added.append(_add_tracked(w, request.user, ref, rcv, dst))
+                added.append(_add_tracked(w, request.user, ref, rcv, dst, phone, notify))
 
                 checked = 0
         for s in list(added):                # check the first few now; the rest on 'Refresh all'
